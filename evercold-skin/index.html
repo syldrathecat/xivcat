@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Evercold skin-color converter</title>
+<style>
+  :root { color-scheme: dark; }
+  body {
+    font: 14px/1.45 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    margin: 0; padding: 24px; background: #17181c; color: #e7e7ea;
+  }
+  main { max-width: 980px; margin: 0 auto; }
+  h1 { font-size: 20px; margin: 0 0 6px; }
+  p { color: #b9bac2; }
+  .panel {
+    background: #22242a; border: 1px solid #353842; border-radius: 10px;
+    padding: 16px; margin: 16px 0;
+  }
+  label { display: block; font-weight: 600; margin-bottom: 6px; }
+  select, input[type=file], button {
+    background: #2d3038; color: #ededf0; border: 1px solid #454956;
+    border-radius: 6px; padding: 7px 9px; font: inherit;
+  }
+  button { cursor: pointer; }
+  button:hover { background: #383c46; }
+  .row { display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-end; }
+  .row > div { min-width: 220px; }
+  .modes { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 10px; }
+  .modes label { font-weight: 500; margin: 0; display: flex; gap: 6px; align-items: center; }
+  .nums { display: grid; grid-template-columns: repeat(3, minmax(120px, 1fr)); gap: 10px; margin-top: 12px; }
+  .num { background: #1b1d22; border: 1px solid #343742; border-radius: 8px; padding: 10px 12px; }
+  .num .k { color: #aeb1bb; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
+  .num .v { font: 600 20px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; margin-top: 3px; }
+  .r { color: #ff8f8f; } .g { color: #8fe39b; } .b { color: #8fb8ff; }
+  .muted { color: #8d919c; font-size: 13px; }
+  .canvas-wrap { display: grid; place-items: center; margin-top: 8px; }
+  canvas {
+    width: auto; height: auto; max-width: 512px; max-height: 512px;
+    image-rendering: auto; border-radius: 8px; border: 1px solid #444854;
+    background: #000;
+  }
+  .hint { margin-top: 8px; color: #8d919c; font-size: 12px; text-align: center; }
+  .drop-overlay {
+    position: fixed; inset: 0; z-index: 10; display: none; place-items: center;
+    background: rgba(23, 24, 28, .78); border: 3px dashed #5b7cfa;
+    color: #dfe4ff; font-size: 18px; font-weight: 600; pointer-events: none;
+  }
+  .drop-overlay.show { display: grid; }
+  code { background: #2a2d35; padding: 1px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Evercold skin-color converter</h1>
+
+  <div class="panel">
+    <div class="row">
+      <div>
+        <label for="race">Race / gender</label>
+        <select id="race"></select>
+      </div>
+      <div>
+        <label for="file">Upload / paste texture</label>
+        <input id="file" type="file" accept="image/*">
+      </div>
+    </div>
+
+    <div class="modes">
+      <label>
+        <input type="radio" name="mode" value="d2e" checked>
+        Dawntrail → Evercold
+      </label>
+      <label>
+        <input type="radio" name="mode" value="e2d">
+        Evercold → Dawntrail
+      </label>
+    </div>
+
+    <div class="nums">
+      <div class="num"><div class="k">Red</div><div class="v r" id="mr">—</div></div>
+      <div class="num"><div class="k">Green</div><div class="v g" id="mg">—</div></div>
+      <div class="num"><div class="k">Blue</div><div class="v b" id="mb">—</div></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="canvas-wrap">
+      <canvas id="preview" width="512" height="512"></canvas>
+    </div>
+  </div>
+</main>
+
+<div id="drop" class="drop-overlay" aria-hidden="true"><span>Drop image to load</span></div>
+
+<script>
+// rec, subrace id, subrace, gender, tint RGB (the per-race white point)
+const RACES = [
+  [0, 1, "Midlander", "Male", 239, 196, 175],
+  [1, 1, "Midlander", "Female", 251, 214, 191],
+  [2, 2, "Highlander", "Male", 214, 172, 154],
+  [3, 2, "Highlander", "Female", 251, 210, 187],
+  [4, 3, "Wildwood", "Male", 239, 196, 175],
+  [5, 3, "Wildwood", "Female", 251, 214, 191],
+  [6, 4, "Duskwight", "Male", 239, 196, 175],
+  [7, 4, "Duskwight", "Female", 251, 214, 191],
+  [8, 5, "Plainsfolk", "Male", 239, 192, 171],
+  [9, 5, "Plainsfolk", "Female", 239, 192, 171],
+  [10, 6, "Dunesfolk", "Male", 239, 192, 171],
+  [11, 6, "Dunesfolk", "Female", 239, 192, 171],
+  [12, 7, "Seeker of the Sun", "Male", 239, 196, 175],
+  [13, 7, "Seeker of the Sun", "Female", 251, 214, 191],
+  [14, 8, "Keeper of the Moon", "Male", 239, 196, 175],
+  [15, 8, "Keeper of the Moon", "Female", 251, 214, 191],
+  [16, 9, "Seawolf", "Male", 237, 229, 222],
+  [17, 9, "Seawolf", "Female", 251, 210, 187],
+  [18, 10, "Hellsguard", "Male", 237, 229, 222],
+  [19, 10, "Hellsguard", "Female", 251, 210, 187],
+  [20, 11, "Raen", "Male", 231, 221, 215],
+  [21, 11, "Raen", "Female", 228, 211, 188],
+  [22, 12, "Xaela", "Male", 232, 218, 214],
+  [23, 12, "Xaela", "Female", 250, 211, 188],
+  [24, 13, "Helion", "Male", 255, 255, 255],
+  [25, 13, "Helion", "Female", 255, 255, 255],
+  [26, 14, "Lost", "Male", 255, 255, 255],
+  [27, 14, "Lost", "Female", 255, 255, 255],
+  [28, 15, "Rava", "Male", 253, 217, 193],
+  [29, 15, "Rava", "Female", 251, 209, 187],
+  [30, 16, "Veena", "Male", 253, 217, 193],
+  [31, 16, "Veena", "Female", 251, 209, 187],
+];
+
+const MAX = 8192;
+let W = 512, H = 512;
+const raceSel = document.getElementById("race");
+const preview = document.getElementById("preview");
+const ctx = preview.getContext("2d", { willReadFrequently: true });
+const base = document.createElement("canvas");
+const bctx = base.getContext("2d", { willReadFrequently: true });
+
+function setSize(w, h) {
+  W = Math.max(1, Math.round(w));
+  H = Math.max(1, Math.round(h));
+  base.width = W;
+  base.height = H;
+  preview.width = W;
+  preview.height = H;
+}
+setSize(512, 512);
+
+// Build grouped dropdown: one optgroup per subrace, Male/Female options.
+const bySub = new Map();
+for (const r of RACES) {
+  if (!bySub.has(r[1])) bySub.set(r[1], []);
+  bySub.get(r[1]).push(r);
+}
+for (const [sid, list] of bySub) {
+  const g = document.createElement("optgroup");
+  g.label = `${list[0][2]} (${sid})`;
+  for (const r of list) {
+    const o = document.createElement("option");
+    o.value = String(r[0]);
+    o.textContent = `${r[2]} — ${r[3]}`;
+    g.appendChild(o);
+  }
+  raceSel.appendChild(g);
+}
+raceSel.value = "1"; // Midlander Female: matches R 1.0159 / G 1.1916 example
+
+function drawUpload(file) {
+  const url = URL.createObjectURL(file);
+  const im = new Image();
+  im.onload = () => {
+    // Preserve the input aspect ratio. Only scale down if it exceeds the cap.
+    const iw = im.naturalWidth || im.width;
+    const ih = im.naturalHeight || im.height;
+    const scale = Math.min(1, MAX / iw, MAX / ih);
+    setSize(iw * scale, ih * scale);
+    bctx.clearRect(0, 0, W, H);
+    bctx.drawImage(im, 0, 0, W, H);
+    URL.revokeObjectURL(url);
+    apply();
+  };
+  im.src = url;
+}
+
+function selected() {
+  return RACES[Number(raceSel.value)];
+}
+
+function apply() {
+  const r = selected();
+  const tint = [r[4], r[5], r[6]];
+  const mode = document.querySelector('input[name="mode"]:checked').value;
+  const mul = tint.map(t => mode === "d2e" ? 255 / t : t / 255);
+
+  const src = bctx.getImageData(0, 0, W, H);
+  const out = ctx.createImageData(W, H);
+  const s = src.data, o = out.data;
+  for (let i = 0; i < s.length; i += 4) {
+    o[i]     = Math.max(0, Math.min(255, Math.round(s[i]     * mul[0])));
+    o[i + 1] = Math.max(0, Math.min(255, Math.round(s[i + 1] * mul[1])));
+    o[i + 2] = Math.max(0, Math.min(255, Math.round(s[i + 2] * mul[2])));
+    o[i + 3] = s[i + 3];
+  }
+  ctx.putImageData(out, 0, 0);
+
+  document.getElementById("mr").textContent = "×" + mul[0].toFixed(4);
+  document.getElementById("mg").textContent = "×" + mul[1].toFixed(4);
+  document.getElementById("mb").textContent = "×" + mul[2].toFixed(4);
+
+  const dir = mode === "e2d" ? "Evercold → Dawntrail" : "Dawntrail → Evercold";
+}
+
+raceSel.addEventListener("change", apply);
+document.querySelectorAll('input[name="mode"]').forEach(el => el.addEventListener("change", apply));
+document.getElementById("file").addEventListener("change", e => {
+  if (e.target.files && e.target.files[0]) drawUpload(e.target.files[0]);
+});
+
+// Allow pasting an image straight from the clipboard.
+document.addEventListener("paste", e => {
+  const items = e.clipboardData && e.clipboardData.items;
+  if (!items) return;
+  for (const item of items) {
+    if (item.kind === "file" && item.type.startsWith("image/")) {
+      const file = item.getAsFile();
+      if (file) {
+        e.preventDefault();
+        drawUpload(file);
+        return;
+      }
+    }
+  }
+});
+
+// Allow dragging and dropping an image anywhere on the page.
+const dropOverlay = document.getElementById("drop");
+let dragDepth = 0;
+
+function isFileDrag(e) {
+  const types = e.dataTransfer && e.dataTransfer.types;
+  return types ? Array.from(types).includes("Files") : false;
+}
+
+window.addEventListener("dragenter", e => {
+  if (!isFileDrag(e)) return;
+  e.preventDefault();
+  dragDepth++;
+  dropOverlay.classList.add("show");
+});
+window.addEventListener("dragover", e => {
+  if (!isFileDrag(e)) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = "copy";
+});
+window.addEventListener("dragleave", () => {
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (dragDepth === 0) dropOverlay.classList.remove("show");
+});
+window.addEventListener("drop", e => {
+  if (!isFileDrag(e)) return;
+  e.preventDefault();
+  dragDepth = 0;
+  dropOverlay.classList.remove("show");
+  const file = Array.from(e.dataTransfer.files).find(f => f.type.startsWith("image/"));
+  if (file) drawUpload(file);
+});
+
+apply();
+</script>
+</body>
+</html>
